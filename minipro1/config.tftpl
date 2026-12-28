@@ -1,0 +1,11 @@
+mkdir -p ~/.ssh
+chmod 700 ~/.ssh
+
+cat > ~/.ssh/developer.conf <<'EOF'
+Host developer
+    HostName ${hostname}
+    User ${user}
+    IdentityFile ${identityfile}
+EOF
+
+chmod 600 ~/.ssh/developer.conf

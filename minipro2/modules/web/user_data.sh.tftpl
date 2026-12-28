@@ -1,0 +1,22 @@
+#!/bin/bash
+set -eu
+dnf install -y httpd php8.3 php8.3-fpm php8.3-mysqlnd
+cat > /var/www/html/index.php <<'PHP'
+<?php
+header('Content-Type: text/plain; charset=utf-8');
+header('Cache-Control: no-store');
+echo "WEB / WAS : ", gethostname(), "\n";
+try {
+    $json = shell_exec("aws secretsmanager get-secret-value --region us-east-2 --secret-id '${secret}' --query SecretString --output text");
+    $auth = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+    $db = new PDO('mysql:host=${endpoint};dbname=appdb;charset=utf8mb4',
+        $auth['username'], $auth['password'], [PDO::ATTR_TIMEOUT => 5]);
+    $row = $db->query('SELECT DATABASE(), NOW()')->fetch(PDO::FETCH_NUM);
+    echo "Aurora MySQL : OK\nDatabase : ", $row[0], "\nDB time : ", $row[1], "\n";
+} catch (Throwable $e) {
+    http_response_code(503);
+    echo "Database connection failed\n";
+}
+PHP
+echo OK > /var/www/html/health.html
+systemctl enable --now php-fpm httpd
