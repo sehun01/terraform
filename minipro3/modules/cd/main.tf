@@ -48,7 +48,7 @@ locals {
 }
 
 # 선행 단계가 성공해야 다음 단계가 실행됩니다.
-resource "aws_codepipeline" "this" {
+resource "aws_codepSipeline" "this" {
   name          = var.pipeline_name
   pipeline_type = "V1"
   role_arn      = var.role_arn
