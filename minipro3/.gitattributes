@@ -1,0 +1,5 @@
+# Windows에서도 EC2 부팅 스크립트와 Linux 빌드 명령에 LF를 사용합니다.
+*.tf text eol=lf
+*.yml text eol=lf
+Dockerfile text eol=lf
+*.sh text eol=lf

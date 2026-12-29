@@ -1,0 +1,39 @@
+version: 0.2
+
+env:
+  shell: bash
+
+phases:
+  build:
+    on-failure: ABORT
+    commands:
+      - |
+        set -euo pipefail
+        # GitHub Source가 전달한 커밋 SHA 전체로 태그를 만듭니다.
+        commit="${CODEBUILD_RESOLVED_SOURCE_VERSION:?missing commit}"
+        [[ "$commit" =~ ^[0-9a-fA-F]{40}$ ]] || { echo "Invalid commit ID"; exit 1; }
+        image="$REPOSITORY_URL:$commit"
+        registry="${REPOSITORY_URL%%/*}"
+        aws ecr get-login-password --region "$AWS_DEFAULT_REGION" |
+          docker login --username AWS --password-stdin "$registry"
+        docker build --platform linux/amd64 -t "$image" "$APP_DIR"
+
+        # 실패 시에도 테스트 컨테이너를 정리합니다.
+        page=$(mktemp)
+        container=$(docker run -d -p 127.0.0.1:18080:80 "$image")
+        trap 'docker rm -f "$container" >/dev/null || true; rm -f "$page"' EXIT
+        # 포트가 먼저 열리고 Nginx가 잠시 후 준비되는 경우도 재시도합니다.
+        for attempt in {1..10}; do
+          status=$(curl -sS -o "$page" -w '%{http_code}' --max-time 3 http://127.0.0.1:18080/) || status=000
+          if [[ "$status" == 200 ]]; then break; fi
+          sleep 1
+        done
+        [[ "$status" == 200 ]] || { echo "HTTP check failed ($status)"; exit 1; }
+        grep -Fq 'Deployment Success' "$page"
+
+        # 같은 명령 블록에서 검증이 성공한 경우에만 Push하고 산출물을 만듭니다.
+        docker push "$image"
+        printf '[{"name":"%s","imageUri":"%s"}]\n' "$CONTAINER_NAME" "$image" > imagedefinitions.json
+artifacts:
+  files:
+    - imagedefinitions.json
