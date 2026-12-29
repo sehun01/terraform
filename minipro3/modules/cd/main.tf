@@ -48,9 +48,9 @@ locals {
 }
 
 # 선행 단계가 성공해야 다음 단계가 실행됩니다.
-resource "aws_codepSipeline" "this" {
+resource "aws_codepipeline" "this" {
   name          = var.pipeline_name
-  pipeline_type = "V1"
+  pipeline_type = "V2"
   role_arn      = var.role_arn
 
   artifact_store {
@@ -58,7 +58,20 @@ resource "aws_codepSipeline" "this" {
     type     = "S3"
   }
 
-  # GitHub의 지정 브랜치 변경을 자동 감지합니다.
+  # 지정 브랜치의 Push는 V2 트리거 한 곳에서 처리합니다.
+  trigger {
+    provider_type = "CodeStarSourceConnection"
+    git_configuration {
+      source_action_name = "GitHub"
+      push {
+        branches {
+          includes = [var.branch]
+        }
+      }
+    }
+  }
+
+  # 수동 실행에도 동일한 브랜치를 사용합니다.
   stage {
     name = "Source"
     action {
@@ -72,7 +85,7 @@ resource "aws_codepSipeline" "this" {
         ConnectionArn        = local.connection_arn
         FullRepositoryId     = var.github_repository
         BranchName           = var.branch
-        DetectChanges        = "true"
+        DetectChanges        = "false"
         OutputArtifactFormat = "CODE_ZIP"
       }
     }
