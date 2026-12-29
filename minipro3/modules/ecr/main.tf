@@ -1,7 +1,8 @@
 # 테스트를 통과한 이미지를 저장하고 Push할 때 취약점 스캔을 요청합니다.
 resource "aws_ecr_repository" "this" {
-  name         = var.repository_name
-  force_delete = var.allow_cleanup
+  name                 = var.repository_name
+  image_tag_mutability = "IMMUTABLE"
+  force_delete         = var.allow_cleanup
 
   image_scanning_configuration {
     scan_on_push = true

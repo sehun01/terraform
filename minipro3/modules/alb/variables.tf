@@ -18,3 +18,15 @@ variable "port" {
   type = number
 }
 
+variable "https" {
+  type = object({
+    domain          = string
+    certificate_arn = string
+  })
+  default = null
+}
+
+variable "alarm_topic_arn" {
+  type    = string
+  default = null
+}

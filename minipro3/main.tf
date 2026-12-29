@@ -68,12 +68,14 @@ module "ecr" {
 }
 
 module "alb" {
-  source     = "./modules/alb"
-  vpc_cidr   = var.vpc_cidr
-  project    = var.project
-  vpc_id     = module.net.vpc_id
-  subnet_ids = module.net.subnet_ids
-  port       = local.port
+  source          = "./modules/alb"
+  https           = var.https
+  alarm_topic_arn = var.alarm_topic_arn
+  vpc_cidr        = var.vpc_cidr
+  project         = var.project
+  vpc_id          = module.net.vpc_id
+  subnet_ids      = module.net.subnet_ids
+  port            = local.port
 }
 
 module "ecs" {

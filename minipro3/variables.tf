@@ -146,3 +146,29 @@ variable "allow_cleanup" {
   type        = bool
   default     = false
 }
+
+# 도메인의 DNS가 ALB를 가리키고 서울 리전에서 인증서 발급이 끝난 뒤 설정합니다.
+variable "https" {
+  type = object({
+    domain          = string
+    certificate_arn = string
+  })
+  default = null
+  validation {
+    condition = var.https == null ? true : (
+      can(regex("^[a-zA-Z0-9-]+(\\.[a-zA-Z0-9-]+)+$", var.https.domain)) &&
+      can(regex("^arn:aws:acm:${var.region}:[0-9]{12}:certificate/[a-fA-F0-9-]+$", var.https.certificate_arn))
+    )
+    error_message = "도메인 이름과 ALB와 같은 리전에서 발급된 ACM 인증서 ARN을 입력하세요."
+  }
+}
+
+variable "alarm_topic_arn" {
+  description = "기존 SNS 주제 ARN을 입력하면 ALB 상태와 오류 경보를 생성합니다."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.alarm_topic_arn == null || can(regex("^arn:aws:sns:${var.region}:[0-9]{12}:[a-zA-Z0-9_-]+$", var.alarm_topic_arn))
+    error_message = "ALB와 같은 리전의 SNS 표준 주제 ARN을 지정하세요."
+  }
+}

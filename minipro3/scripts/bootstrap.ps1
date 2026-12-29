@@ -9,6 +9,29 @@ function Assert-CommandSuccess([string]$Step) {
     }
 }
 
+# 기존 초기 이미지도 동일하게 검사합니다.
+function Confirm-ImageScan([string]$Repository) {
+    for ($i = 0; $i -lt 36; $i++) {
+        $result = aws ecr describe-image-scan-findings --repository-name $Repository --region $env:AWS_REGION --image-id imageTag=bootstrap --no-paginate --output json 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            if ("$result" -notmatch 'ScanNotFoundException|ImageNotFoundException') { throw "$result" }
+        } else {
+            $scan = $result | ConvertFrom-Json
+            $status = $scan.imageScanStatus.status
+            if ($status -eq 'COMPLETE') {
+                $counts = $scan.imageScanFindings.findingSeverityCounts
+                if (!$scan.imageScanFindings.imageScanCompletedAt -or $counts.CRITICAL -or $counts.HIGH) {
+                    throw 'ECR scan incomplete or HIGH/CRITICAL findings detected.'
+                }
+                return
+            }
+            if ($status -notin @('PENDING', 'IN_PROGRESS')) { throw "ECR scan failed ($status)" }
+        }
+        Start-Sleep -Seconds 5
+    }
+    throw 'ECR scan timed out.'
+}
+
 $image = $env:IMAGE_URI
 $registry, $repoTag = $image -split '/', 2
 $repo, $tag = $repoTag -split ':', 2
@@ -20,11 +43,13 @@ $existing = aws ecr list-images --repository-name $repo --region $env:AWS_REGION
 Assert-CommandSuccess 'ECR list'
 if ($existing -contains $tag) {
     Write-Host "Already uploaded $image"
+    Confirm-ImageScan $repo
     exit 0
 }
 
 $app = Join-Path $PSScriptRoot '../app'
-docker build --platform linux/amd64 -t $image $app
+$env:BUILDX_NO_DEFAULT_ATTESTATIONS = '1'
+docker build --no-cache --platform linux/amd64 -t $image $app
 Assert-CommandSuccess 'Docker build'
 
 # 로컬에서만 접근 가능한 임시 포트로 첫 이미지도 검증합니다.
@@ -58,6 +83,7 @@ try {
     Assert-CommandSuccess 'ECR login'
     docker --config $config.FullName push $image
     Assert-CommandSuccess 'ECR push'
+    Confirm-ImageScan $repo
 } finally {
     Remove-Item -LiteralPath $config.FullName -Recurse -Force
 }

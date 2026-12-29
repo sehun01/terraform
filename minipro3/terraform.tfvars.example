@@ -1,0 +1,18 @@
+# 실제 값은 Git에서 제외되는 terraform.tfvars에만 기록하세요.
+github_repository = "OWNER/REPOSITORY"
+ssh_cidr          = "203.0.113.10/32"
+public_key_path   = "~/.ssh/id_ed25519.pub"
+source_dir        = "minipro3"
+github_branch     = "main"
+connection_arn    = null
+instance_type     = "t3.micro"
+desired_count     = 1
+allow_cleanup     = false
+
+# DNS와 같은 리전의 ACM 인증서가 준비되면 아래 설정을 추가합니다.
+# https = {
+#   domain          = "web.example.org"
+#   certificate_arn = "arn:aws:acm:ap-northeast-2:123456789012:certificate/11111111-2222-3333-4444-555555555555"
+# }
+# 선택 사항. 기존 SNS 주제에 알림을 받을 구독자가 있어야 합니다.
+# alarm_topic_arn = "arn:aws:sns:ap-northeast-2:123456789012:web-alerts"

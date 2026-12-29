@@ -11,7 +11,7 @@ output "alb_dns" {
 }
 
 output "web_url" {
-  value = "http://${module.alb.dns_name}/"
+  value = var.https == null ? "http://${module.alb.dns_name}/" : "https://${var.https.domain}/"
 }
 
 output "ecs_cluster" {

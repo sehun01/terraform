@@ -80,7 +80,7 @@ resource "aws_iam_role_policy" "build" {
       local.login, local.pull, local.artifacts,
       {
         Effect   = "Allow"
-        Action   = ["ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage"]
+        Action   = ["ecr:DescribeImageScanFindings", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage"]
         Resource = var.repository_arn
       },
       {

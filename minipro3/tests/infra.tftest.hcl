@@ -152,9 +152,38 @@ run "protect_ecr" {
   assert {
     condition = (
       !aws_ecr_repository.this.force_delete &&
+      aws_ecr_repository.this.image_tag_mutability == "IMMUTABLE" &&
       one(aws_ecr_repository.this.image_scanning_configuration).scan_on_push &&
       jsondecode(aws_ecr_lifecycle_policy.this.policy).rules[0].selection.tagStatus == "untagged"
     )
     error_message = "ECR 삭제 보호, Push 스캔, 보존 정책을 확인하세요."
+  }
+}
+
+run "optional_https_and_alarms" {
+  command = plan
+  module {
+    source = "./modules/alb"
+  }
+  variables {
+    project    = "test"
+    vpc_id     = "vpc-12345678"
+    vpc_cidr   = "10.0.0.0/16"
+    subnet_ids = ["subnet-12345678", "subnet-23456789"]
+    port       = 80
+    https = {
+      domain          = "app.example.org"
+      certificate_arn = "arn:aws:acm:ap-northeast-2:123456789012:certificate/11111111-2222-3333-4444-555555555555"
+    }
+    alarm_topic_arn = "arn:aws:sns:ap-northeast-2:123456789012:monitor"
+  }
+  assert {
+    condition = (
+      one(aws_lb_listener.http.default_action).type == "redirect" &&
+      one(one(aws_lb_listener.http.default_action).redirect).host == var.https.domain &&
+      one(aws_lb_listener.https).port == 443 &&
+      length(aws_cloudwatch_metric_alarm.web) == 3
+    )
+    error_message = "HTTPS 리디렉션, 인증서 리스너와 경보를 확인하세요."
   }
 }

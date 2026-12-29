@@ -95,10 +95,14 @@ minipro3/
 │   └── cd/
 ├── app/
 │   ├── Dockerfile
+│   ├── .dockerignore
+│   ├── nginx.conf
 │   └── index.html
+├── scripts/check-image.sh     # ECR 검사 결과 검증
 ├── scripts/bootstrap.sh       # Linux 최초 이미지 준비
 ├── scripts/bootstrap.ps1
 ├── tests/
+│   ├── check-image.sh
 │   ├── infra.tftest.hcl
 │   └── public-key.fixture     # 테스트 전용 문자열
 ├── buildspec.yml
@@ -201,6 +205,23 @@ code .\terraform.tfvars
 | `github_branch`, `instance_type`, `desired_count` | 기본값은 `main`, `t3.micro`, `1`입니다. 서버는 x86_64 인스턴스를 선택합니다. |
 | `allow_cleanup` | 기본 `false`를 유지합니다. 실습 종료 시 [15절](#15-aws-리소스-삭제-방법)을 먼저 확인합니다. |
 
+### 기존 배포에 보안 변경 반영하기
+
+이미 이 프로젝트를 사용 중이면 **먼저 Terraform을 적용한 뒤 변경 코드를 Push**합니다. CodeBuild가 새 검사를 실행하려면 해당 저장소의 `ecr:DescribeImageScanFindings` 권한이 필요합니다. 작업 중인 파이프라인은 먼저 완료되도록 기다리세요.
+
+1. `minipro3`에서 `terraform init`, `terraform validate`, `terraform test`를 실행합니다. Bash에서는 `bash tests/check-image.sh`로 외부 요청 없이 검사 로직을 확인할 수 있습니다.
+2. `terraform plan`으로 ECR 태그 덮어쓰기 방지, CodeBuild 검사 권한, ALB 잘못된 헤더 제거를 확인합니다. 예상하지 않은 삭제나 교체가 없으면 `terraform apply`를 실행합니다.
+3. Git에서 이미 추적 중이던 상태 파일은 무시 규칙만으로 제외되지 않습니다. 로컬 파일을 보존하려면 `git rm --cached -- 파일경로`로 추적 해제한 다음 변경 내역을 검토하고 커밋에 포함합니다. 이 작업은 과거 Git 기록을 지우지 않습니다. 공개된 이력에 자격 증명이 있었다면 즉시 폐기·교체하고 [GitHub의 민감 정보 제거 절차](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)를 따르세요.
+4. 저장소 루트에서 `git add -- minipro3` 후 `git diff --cached --name-status`를 확인합니다. 의도한 변경만 커밋하고 Push합니다. 기존 상태 파일의 추적 해제를 함께 반영할 때는 커밋 명령에 특정 폴더만 지정하지 마세요.
+5. CodePipeline에서 새 커밋이 성공했는지 확인합니다. 실패 시 이전 서비스가 유지되므로 ECR과 CodeBuild 로그를 함께 확인하세요. Terraform을 적용하는 것만으로 현재 컨테이너가 교체되지는 않습니다.
+
+**선택 설정** · `terraform.tfvars.example`의 주석 예시를 참고하세요.
+
+- `https`는 ALB로 연결되는 도메인과 동일 리전의 발급 완료된 ACM 인증서가 모두 필요합니다. 설정하면 443 포트를 열고 HTTP 요청을 지정한 도메인의 HTTPS로 리디렉션합니다. DNS와 인증서는 별도로 관리합니다. 설정 전에는 공개 HTTP만 제공하므로 민감한 데이터를 보내지 마세요.
+- `alarm_topic_arn`에 기존 SNS 표준 주제 ARN을 입력하면 정상 대상 없음, 대상 5xx, ALB 5xx를 각각 1분 간격으로 감시합니다. 2회 연속 이상 및 복구 시 알림을 발행합니다. SNS가 CloudWatch 발행을 허용하는지, 알림 구독이 승인됐는지 확인하세요. 지표 누락은 장애로 간주하지 않습니다. 경보와 SNS 비용이 발생할 수 있습니다.
+- 두 옵션의 기본값은 `null`입니다. 태스크 수는 기본 1개이며 다중 가용 영역 운영 시 비용을 검토하고 2개 이상으로 조정합니다.
+- GitHub에서 `main` 보호 규칙을 설정하고 특히 Dockerfile, 빌드 명령, 검사 스크립트 변경에 대한 검토를 권장합니다. 자동 배포는 해당 브랜치에 쓰기 권한이 있는 사용자를 신뢰합니다.
+
 ### 10.2 로컬 검증과 소스 준비
 
 ```powershell
@@ -235,8 +256,8 @@ Start-Process (terraform output -raw web_url)
 `plan`과 `apply`에 표시되는 대상 및 비용 발생 가능성을 검토하고 진행할 때만 `yes`를 입력합니다. `apply` 시 아래 순서로 초기 이미지를 준비합니다.
 
 1. ECR을 만들고 `terraform_data.bootstrap`이 실행 환경에 따라 Windows에서는 PowerShell 7, Linux에서는 Bash를 실행합니다.
-2. 초기 빌드 스크립트가 `bootstrap` 태그를 조회합니다. 있으면 재사용하고, 없으면 현재 로컬 `app`을 `linux/amd64` 이미지로 빌드합니다.
-3. 로컬 임시 포트에서 HTTP 200과 `Deployment Success` 문구를 확인하고 ECR에 Push합니다. 실패하면 ECS 서비스 생성 전 중단됩니다. 다른 인프라는 이미 생성되었을 수 있으므로 원인 해결 후 같은 상태에서 다시 실행하거나 정리합니다.
+2. 초기 빌드 스크립트가 `bootstrap` 태그를 조회합니다. 있으면 ECR 검사를 다시 확인한 뒤 재사용하고, 없으면 현재 로컬 `app`을 `linux/amd64` 이미지로 빌드합니다.
+3. 로컬 임시 포트에서 HTTP 200과 `Deployment Success` 문구를 확인하고 ECR에 Push합니다. 초기 빌드 실행자도 검사 조회 권한이 필요합니다. 검사에 실패하면 ECS 서비스 생성 전 중단됩니다. 다른 인프라는 이미 생성되었을 수 있으므로 원인 해결 후 같은 상태에서 다시 실행하거나 정리합니다.
 4. ECS가 `myrepo:bootstrap`으로 먼저 시작합니다. ALB에서 정상화된 후 파이프라인을 만듭니다. 앱 수정은 이 스크립트를 다시 실행하지 않습니다.
 
 로컬 상태 파일은 이 프로젝트를 관리하고 삭제하는 데 필요합니다. 별도의 안전한 위치에 보호하고 Git에는 올리지 마세요. `terraform test`는 AWS 모의 Provider와 `plan`만 사용하며 실제 배포를 대신 검증하지는 않습니다.
@@ -262,8 +283,8 @@ aws codepipeline start-pipeline-execution --name (terraform output -raw pipeline
 ## 12. CI/CD 동작 과정
 
 1. **Source**가 GitHub `main`의 소스 ZIP과 커밋 정보를 전달합니다.
-2. **Build**가 `buildspec.yml`에서 ECR에 로그인하고 커밋 SHA 전체를 이미지 태그로 사용합니다. 컨테이너 실행 후 HTTP 응답과 성공 문구를 검사합니다.
-3. 테스트가 성공하면 Push하고 `imagedefinitions.json`에 컨테이너 이름 `myweb`과 새 이미지 URI를 기록합니다. 이 파일만 다음 단계로 전달합니다. 명령이 실패하면 Build가 실패하고 Deploy는 실행되지 않습니다.
+2. **Build**가 `buildspec.yml`에서 ECR에 로그인하고 태그를 `커밋SHA-빌드번호`로 만듭니다. 태그 덮어쓰기가 금지되어 같은 커밋을 다시 빌드해도 새 태그가 필요합니다. 베이스 이미지는 digest로 고정하고 빌드마다 Alpine 패키지를 갱신합니다. CI에서 읽기 전용 파일시스템과 쓰기 가능한 임시 경로로 실행한 뒤 UID 101, HTTP 200, 성공 문구와 원본 HTML 일치를 확인합니다. ECS의 루트 파일시스템은 여전히 쓰기 가능하며 Nginx는 비루트 사용자로 실행됩니다.
+3. Push한 뒤 [ECR 기본 스캔](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-scanning-basic.html) 완료를 기다립니다. CRITICAL 또는 HIGH가 있거나 검사 실패·시간 초과 시 중단합니다. 통과하면 `imagedefinitions.json`에 `myweb`과 검사한 이미지의 `저장소URL@sha256:…`를 기록합니다. 이 파일만 다음 단계로 전달합니다. 명령이 실패하면 Build가 실패하고 Deploy는 실행되지 않습니다.
 4. **Deploy**가 현재 서비스의 태스크 정의를 바탕으로 새 리비전을 등록합니다. 기본 설정은 Fargate, `awsvpc`, CPU 256, 메모리 512 MiB, 포트 80입니다. 새 태스크가 정상화되는 동안 이전 태스크도 실행될 수 있습니다.
 5. ALB의 `/` 검사 실패 등으로 배포가 실패하면 ECS 배포 회로 차단기가 직전 성공 배포로 복구를 시도합니다. 최초 배포에는 이전 성공 버전이 없습니다. [AWS ECS 롤백 동작](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html)을 참고하세요.
 
@@ -271,7 +292,7 @@ aws codepipeline start-pipeline-execution --name (terraform output -raw pipeline
 
 ## 13. 자동 배포 테스트 방법
 
-먼저 브라우저에서 `Version 1.0`을 확인합니다. PowerShell 7에서 아래 명령을 실행하면 UTF-8로 버전 문구만 바꿉니다. VS Code로 직접 수정해도 됩니다.
+아래 예시는 초기 화면이 `Version 1.0`인 경우입니다. 이미 버전을 변경했다면 현재 표시된 문자열과 다음 버전으로 바꾸세요. PowerShell 7에서 아래 명령을 실행하면 UTF-8로 버전 문구만 바꿉니다. VS Code로 직접 수정해도 됩니다.
 
 ```powershell
 $page = Get-Content .\app\index.html -Raw
@@ -283,7 +304,7 @@ git push origin main
 git rev-parse HEAD
 ```
 
-CodePipeline에서 새 실행의 Source, Build, Deploy가 모두 성공할 때까지 확인합니다. 새 태스크 정의의 이미지 태그와 위 Git 커밋 ID가 같고 페이지에 `Version 2.0`이 나타나면 성공입니다. 앱 변경에 Terraform 재실행은 필요 없습니다.
+CodePipeline에서 새 실행의 Source, Build, Deploy가 모두 성공할 때까지 확인합니다. ECR 태그가 위 Git 커밋 ID로 시작하고 해당 이미지의 digest가 새 태스크 정의와 일치하며 페이지에 `Version 2.0`이 나타나면 성공입니다. 앱 변경에 Terraform 재실행은 필요 없습니다.
 
 ```powershell
 aws codepipeline get-pipeline-state --name (terraform output -raw pipeline_name) --query 'stageStates[].[stageName,latestExecution.status]' --output table
@@ -313,7 +334,7 @@ docker rm -f web-test
 exit
 ```
 
-EC2에는 초기 태그를 사용하므로 최신 ALB 화면과 버전이 다를 수 있습니다. 최신 이미지는 `bootstrap`을 해당 커밋 SHA로 바꿔 실행합니다.
+EC2에는 초기 태그를 사용하므로 최신 ALB 화면과 버전이 다를 수 있습니다. 최신 이미지는 `bootstrap`을 ECR에 표시된 전체 태그(커밋 SHA와 빌드 번호)로 바꿔 실행합니다.
 
 ## 14. 트러블슈팅
 
@@ -325,6 +346,7 @@ EC2에는 초기 태그를 사용하므로 최신 ALB 화면과 버전이 다를
 | 초기 이미지 수동 삭제 | 같은 계정에서 `terraform plan -replace=terraform_data.bootstrap`을 확인한 뒤 `terraform apply -replace=terraform_data.bootstrap`으로 초기 태그를 다시 준비합니다. |
 | Source 실패 또는 감지 안 됨 | Connection의 `AVAILABLE` 상태, GitHub App 설치 범위, 소유자와 저장소 대소문자, 브랜치를 확인합니다. |
 | `YAML_FILE_ERROR` 또는 Dockerfile 누락 | GitHub 실제 경로와 `source_dir`를 비교합니다. `buildspec.yml`과 `app`은 같은 상위 폴더에 있어야 합니다. |
+| ECR 검사 차단 | 검사한 태그의 결과와 패치 버전을 확인하세요. 베이스 digest 또는 패키지를 갱신하고 다시 빌드합니다. 기존 `bootstrap` 태그 자체가 차단됐다면 사용 중인 서비스와 백업을 확인한 뒤 깨끗한 초기 이미지를 준비해야 합니다. 기존 태그는 자동으로 덮어쓰지 않습니다. |
 | Build 실패 | CloudWatch의 `/aws/codebuild/mybuild`에서 최초 실패 명령을 찾습니다. 기본 페이지에 `Deployment Success` 문구가 있어야 합니다. |
 | Deploy 실패, ALB 503 또는 502 | ECS 서비스 이벤트, 중지된 태스크 사유, `/ecs/mytask` 로그, 대상 그룹 상태, 포트 80 및 ALB 보안 그룹 참조를 확인합니다. |
 | SSH 시간 초과 | 현재 공인 IP의 `/32`가 맞는지, EC2 상태 검사와 사용자 이름 `ec2-user`를 확인합니다. IP가 바뀌면 `ssh_cidr`만 수정하고 plan 후 적용합니다. |
@@ -380,7 +402,7 @@ terraform destroy
 
 1. 수동 구축 경험을 소개하고 4절의 아키텍처에서 GitHub부터 ALB까지 요청과 배포 경로를 짚습니다.
 2. `main.tf`와 모듈 구성도에서 CI와 CD의 분리, 네트워크와 서비스별 권한을 설명합니다.
-3. `terraform validate`와 `terraform test` 결과를 보여주고, ECR의 `bootstrap` 태그와 ALB의 `Version 1.0`을 확인합니다.
+3. `terraform validate`와 `terraform test` 결과를 보여주고, ECR의 `bootstrap` 태그와 ALB의 현재 버전을 확인합니다.
 4. `app/index.html`을 `Version 2.0`으로 바꿔 Push합니다. CodeBuild 로그에서 HTTP 검사와 이미지 Push 순서를 확인합니다.
 5. Git 커밋과 ECR 태그를 비교하고 ECS 새 리비전, ALB 정상 대상, `Version 2.0` 화면을 보여줍니다.
 6. `terraform plan`으로 이미지가 되돌아가지 않는지 확인합니다. 빌드 실패 시 배포 차단과 ECS 롤백의 차이, 데이터 보존과 실습 종료 절차를 설명합니다.

@@ -6,6 +6,7 @@ export AWS_PAGER=""
 registry=${IMAGE_URI%%/*}
 repository=${IMAGE_URI#*/}
 repository=${repository%:bootstrap}
+check_image="$(dirname "$0")/check-image.sh"
 app="$(cd "$(dirname "$0")/../app" && pwd)"
 
 # 이전 실행에서 이미 업로드했다면 건너뜁니다.
@@ -13,6 +14,7 @@ existing=$(aws ecr list-images --repository-name "$repository" --region "$AWS_RE
   --query "imageIds[?imageTag=='bootstrap'].imageTag" --output text)
 if [[ "$existing" == "bootstrap" ]]; then
   echo "기존 이미지 사용 $IMAGE_URI"
+  bash "$check_image" "$repository" bootstrap
   exit 0
 fi
 
@@ -26,7 +28,8 @@ else
 fi
 
 echo "초기 이미지 빌드 ($engine)"
-"$engine" build --platform linux/amd64 -t "$IMAGE_URI" "$app"
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
+"$engine" build --no-cache --platform linux/amd64 -t "$IMAGE_URI" "$app"
 work=$(mktemp -d)
 cleanup() {
   if [[ -n "${container:-}" ]]; then
@@ -60,3 +63,4 @@ fi
 aws ecr get-login-password --region "$AWS_REGION" |
   "$engine" login --username AWS --password-stdin "$registry"
 "$engine" push "$IMAGE_URI"
+bash "$check_image" "$repository" bootstrap
