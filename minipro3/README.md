@@ -220,7 +220,7 @@ git commit -m "Add Mini Project 3 infrastructure and web app" -- .
 git push origin main
 ```
 
-CodePipeline V2의 Push 트리거는 `github_branch`(기본 `main`)에 올라오는 모든 경로의 변경을 감지합니다. 소스 액션의 `DetectChanges = "false"`는 기본 감지만 끄고 자동 실행은 V2 트리거가 담당합니다. V2는 [액션 실행 시간에 따라 과금](https://aws.amazon.com/codepipeline/pricing/)됩니다. 적용 후 새 커밋을 Push하고 릴리스 버튼을 누르지 않은 상태에서 실행 기록의 커밋 ID를 확인하세요. 소스 ZIP에는 저장소 전체가 포함됩니다. 다른 폴더에 민감한 파일이 커밋되어 있으면 전용 비공개 저장소를 사용하세요. `main` 브랜치를 보호하고 신뢰하는 변경만 병합하세요. 빌드 단계에서 소스의 명령을 Docker 권한으로 실행합니다.
+CodePipeline V1의 GitHub 소스 액션은 `DetectChanges = "true"`로 `github_branch`(기본 `main`)의 변경을 감지합니다. 적용 후 새 커밋을 Push하고 릴리스 버튼을 누르지 않은 상태에서 실행 기록의 커밋 ID를 확인하세요. 소스 ZIP에는 저장소 전체가 포함됩니다. 다른 폴더에 민감한 파일이 커밋되어 있으면 전용 비공개 저장소를 사용하세요. `main` 브랜치를 보호하고 신뢰하는 변경만 병합하세요. 빌드 단계에서 소스의 명령을 Docker 권한으로 실행합니다.
 
 ### 10.3 계정 확인과 최초 구축
 

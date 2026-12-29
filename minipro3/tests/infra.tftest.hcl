@@ -101,10 +101,9 @@ run "pipeline_flow" {
   }
   assert {
     condition = (
-      aws_codepipeline.this.pipeline_type == "V2" &&
-      one(aws_codepipeline.this.stage[0].action).configuration["DetectChanges"] == "false" &&
-      one(one(aws_codepipeline.this.trigger).git_configuration).source_action_name == one(aws_codepipeline.this.stage[0].action).name &&
-      one(one(one(one(one(aws_codepipeline.this.trigger).git_configuration).push).branches).includes) == var.branch &&
+      coalesce(aws_codepipeline.this.pipeline_type, "V1") == "V1" &&
+      one(aws_codepipeline.this.stage[0].action).configuration["DetectChanges"] == "true" &&
+      length(aws_codepipeline.this.trigger) == 0 &&
       length(aws_codeconnections_connection.github) == 1 &&
       !aws_s3_bucket.artifacts.force_destroy &&
       aws_s3_bucket_public_access_block.this.restrict_public_buckets &&
